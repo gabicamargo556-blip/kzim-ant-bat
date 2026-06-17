@@ -1,0 +1,365 @@
+-- CSQ + LK ANTI BAT
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local UIS = game:GetService("UserInputService")
+
+-- ----------------------------------------------------------------
+-- Estado e Cores (Agora em tons de roxo)
+-- ----------------------------------------------------------------
+local State = {
+    antiBatActive = false,
+    infJumpActive = false,
+    antiBatThread = nil,
+    infJumpThread = nil
+}
+
+local C = {
+    bg = Color3.fromRGB(30, 10, 50),          -- Fundo principal roxo escuro
+    card = Color3.fromRGB(22, 18, 35),         -- Fundo dos botões
+    cardActive1 = Color3.fromRGB(45, 25, 75),  -- Anti Bat ativo
+    cardActive2 = Color3.fromRGB(60, 25, 85),  -- Inf Jump ativo
+    border = Color3.fromRGB(55, 35, 85),       -- Borda
+    text = Color3.fromRGB(255, 255, 255),      -- Texto branco
+    textSub = Color3.fromRGB(180, 160, 220),   -- Texto secundário roxo claro
+    accent1 = Color3.fromRGB(180, 100, 255),   -- Destaque roxo claro
+    accent2 = Color3.fromRGB(220, 120, 255),   -- Segundo destaque
+    pillOff = Color3.fromRGB(35, 25, 55),      -- Botão desativado
+    dotOff = Color3.fromRGB(90, 70, 130),      -- Bolinha desativada
+    watermark = Color3.fromRGB(200, 150, 255)  -- Cor do título
+}
+
+-- ----------------------------------------------------------------
+-- Anti Bat
+-- ----------------------------------------------------------------
+local antiBatStatus, antiBatSwitchBall, antiBatRow
+
+local function toggleAntiBat()
+    State.antiBatActive = not State.antiBatActive
+    if antiBatStatus then
+        antiBatStatus.Text = State.antiBatActive and "STATUS: ATIVO" or "STATUS: DESATIVADO"
+        antiBatStatus.TextColor3 = State.antiBatActive and C.accent1 or C.textSub
+    end
+    if antiBatRow then
+        TweenService:Create(antiBatRow, TweenInfo.new(0.2), {
+            BackgroundColor3 = State.antiBatActive and C.cardActive1 or C.card
+        }):Play()
+    end
+    if antiBatSwitchBall then
+        TweenService:Create(antiBatSwitchBall, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Position = State.antiBatActive and UDim2.new(1, -15, 0.5, -5) or UDim2.new(0, 5, 0.5, -5),
+            BackgroundColor3 = State.antiBatActive and C.text or C.dotOff,
+        }):Play()
+    end
+    if State.antiBatActive then
+        if State.antiBatThread then State.antiBatThread:Disconnect() end
+        State.antiBatThread = RunService.Heartbeat:Connect(function()
+            local char = LocalPlayer.Character
+            if not char then return end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if not hum or not hrp then return end
+            if hum.MoveDirection.Magnitude <= 0 then return end
+            local vel = hrp.Velocity
+            hrp.Velocity = Vector3.new(vel.X * 50, 50, vel.Z * 50)
+            RunService.RenderStepped:Wait()
+            hrp.Velocity = vel + Vector3.new(0, 0.05, 0)
+        end)
+    else
+        if State.antiBatThread then
+            State.antiBatThread:Disconnect()
+            State.antiBatThread = nil
+        end
+    end
+end
+
+-- ----------------------------------------------------------------
+-- Infinit Jump
+-- ----------------------------------------------------------------
+local infJumpStatus, infJumpSwitchBall, infJumpRow
+local jumpHeld = false
+local lastJumpBoostTime = 0
+local JUMP_BOOST_INTERVAL = 0.05
+
+-- Suporte para celular
+task.spawn(function()
+    local pg = LocalPlayer:WaitForChild("PlayerGui", 10)
+    if pg then
+        local function hookJumpButton(btn)
+            if btn:IsA("GuiButton") and btn.Name == "JumpButton" and not btn:GetAttribute("InfJumpHooked") then
+                btn:SetAttribute("InfJumpHooked", true)
+                btn.MouseButton1Down:Connect(function()
+                    if State.infJumpActive then jumpHeld = true end
+                end)
+                btn.MouseButton1Up:Connect(function() jumpHeld = false end)
+                btn.MouseLeave:Connect(function() jumpHeld = false end)
+            end
+        end
+        for _, d in ipairs(pg:GetDescendants()) do hookJumpButton(d) end
+        pg.DescendantAdded:Connect(hookJumpButton)
+    end
+end)
+
+UserInputService.JumpRequest:Connect(function()
+    if State.infJumpActive then
+        jumpHeld = true
+        task.wait(0.05)
+        jumpHeld = false
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(inp, gpe)
+    if gpe then return end
+    if State.infJumpActive and inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Space then
+        jumpHeld = true
+    end
+end)
+UserInputService.InputEnded:Connect(function(inp, gpe)
+    if inp.UserInputType == Enum.UserInputType.Keyboard and inp.KeyCode == Enum.KeyCode.Space then
+        jumpHeld = false
+    end
+end)
+
+local function startInfJumpLoop()
+    if State.infJumpThread then State.infJumpThread:Disconnect() end
+    State.infJumpThread = RunService.Stepped:Connect(function()
+        if not State.infJumpActive then return end
+        if not jumpHeld then return end
+        local now = tick()
+        if now - lastJumpBoostTime < JUMP_BOOST_INTERVAL then return end
+        lastJumpBoostTime = now
+        local char = LocalPlayer.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not hum or not hrp or hum.Health <= 0 then return end
+        local vel = hrp.AssemblyLinearVelocity
+        if vel.Y < 55 then
+            hrp.AssemblyLinearVelocity = Vector3.new(vel.X, 65, vel.Z)
+        end
+    end)
+end
+
+local function stopInfJumpLoop()
+    if State.infJumpThread then
+        State.infJumpThread:Disconnect()
+        State.infJumpThread = nil
+    end
+    jumpHeld = false
+    lastJumpBoostTime = 0
+end
+
+local function toggleInfJump()
+    State.infJumpActive = not State.infJumpActive
+    if infJumpStatus then
+        infJumpStatus.Text = State.infJumpActive and "STATUS: ATIVO" or "STATUS: DESATIVADO"
+        infJumpStatus.TextColor3 = State.infJumpActive and C.accent2 or C.textSub
+    end
+    if infJumpRow then
+        TweenService:Create(infJumpRow, TweenInfo.new(0.2), {
+            BackgroundColor3 = State.infJumpActive and C.cardActive2 or C.card
+        }):Play()
+    end
+    if infJumpSwitchBall then
+        TweenService:Create(infJumpSwitchBall, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Position = State.infJumpActive and UDim2.new(1, -15, 0.5, -5) or UDim2.new(0, 5, 0.5, -5),
+            BackgroundColor3 = State.infJumpActive and C.text or C.dotOff,
+        }):Play()
+    end
+    if State.infJumpActive then
+        startInfJumpLoop()
+    else
+        stopInfJumpLoop()
+    end
+end
+
+-- ----------------------------------------------------------------
+-- Interface
+-- ----------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "CSQLKAntiBat"
+gui.ResetOnSpawn = false
+pcall(function()
+    gui.Parent = game:GetService("CoreGui")
+    if syn and syn.protect_gui then syn.protect_gui(gui) end
+end)
+if not gui.Parent then gui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+local mainOuter = Instance.new("Frame", gui)
+mainOuter.Size = UDim2.new(0, 180, 0, 185) -- Mantém espaço embaixo
+mainOuter.Position = UDim2.new(0.05, 0, 0.3, 0)
+mainOuter.BackgroundColor3 = C.bg
+mainOuter.BackgroundTransparency = 0.65
+mainOuter.BorderSizePixel = 0
+mainOuter.ClipsDescendants = true
+mainOuter.Active = true
+mainOuter.Draggable = true
+
+local function corner(p, r)
+    local c = Instance.new("UICorner", p)
+    c.CornerRadius = UDim.new(0, r or 8)
+end
+corner(mainOuter, 10)
+
+local stroke = Instance.new("UIStroke", mainOuter)
+stroke.Thickness = 1.5
+local grad = Instance.new("UIGradient", stroke)
+grad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, C.accent1),
+    ColorSequenceKeypoint.new(0.5, C.accent2),
+    ColorSequenceKeypoint.new(1, C.accent1)
+})
+grad.Rotation = 45
+stroke.Transparency = 0.3
+
+-- Título
+local title = Instance.new("TextLabel", mainOuter)
+title.Size = UDim2.new(1, -16, 0, 26)
+title.Position = UDim2.new(0, 8, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "CSQ + LK ANTI BAT"
+title.TextColor3 = C.watermark
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 12
+title.TextXAlignment = Enum.TextXAlignment.Center
+title.ZIndex = 2
+
+-- Anti Bat
+antiBatRow = Instance.new("Frame", mainOuter)
+antiBatRow.Size = UDim2.new(1, -16, 0, 62)
+antiBatRow.Position = UDim2.new(0, 8, 0, 30)
+antiBatRow.BackgroundColor3 = C.card
+antiBatRow.BackgroundTransparency = 0.15
+corner(antiBatRow, 6)
+local antiBatRowStroke = Instance.new("UIStroke", antiBatRow)
+antiBatRowStroke.Color = C.border
+antiBatRow.ZIndex = 2
+
+local abRowBtn = Instance.new("TextButton", antiBatRow)
+abRowBtn.Size = UDim2.new(1, 0, 1, 0)
+abRowBtn.BackgroundTransparency = 1
+abRowBtn.Text = ""
+abRowBtn.ZIndex = 2
+abRowBtn.MouseButton1Click:Connect(toggleAntiBat)
+
+local abLabel = Instance.new("TextLabel", antiBatRow)
+abLabel.Size = UDim2.new(1, -70, 0, 14)
+abLabel.Position = UDim2.new(0, 8, 0, 5)
+abLabel.BackgroundTransparency = 1
+abLabel.Text = "Anti Bat"
+abLabel.TextColor3 = C.text
+abLabel.Font = Enum.Font.GothamBold
+abLabel.TextSize = 10
+abLabel.TextXAlignment = Enum.TextXAlignment.Left
+abLabel.ZIndex = 2
+
+antiBatStatus = Instance.new("TextLabel", antiBatRow)
+antiBatStatus.Size = UDim2.new(1, -70, 0, 11)
+antiBatStatus.Position = UDim2.new(0, 8, 0, 20)
+antiBatStatus.BackgroundTransparency = 1
+antiBatStatus.Text = "STATUS: DESATIVADO"
+antiBatStatus.TextColor3 = C.textSub
+antiBatStatus.Font = Enum.Font.GothamSemibold
+antiBatStatus.TextSize = 8
+antiBatStatus.TextXAlignment = Enum.TextXAlignment.Left
+antiBatStatus.ZIndex = 2
+
+local pill = Instance.new("Frame", antiBatRow)
+pill.Size = UDim2.new(0, 32, 0, 18)
+pill.Position = UDim2.new(1, -38, 0.5, -9)
+pill.BackgroundColor3 = C.pillOff
+corner(pill, 9)
+local pillStroke = Instance.new("UIStroke", pill)
+pillStroke.Color = C.border
+pill.ZIndex = 2
+
+antiBatSwitchBall = Instance.new("Frame", pill)
+antiBatSwitchBall.Size = UDim2.new(0, 9, 0, 9)
+antiBatSwitchBall.Position = UDim2.new(0, 4, 0.5, -4.5)
+antiBatSwitchBall.BackgroundColor3 = C.dotOff
+corner(antiBatSwitchBall, 4.5)
+antiBatSwitchBall.ZIndex = 2
+
+-- Infinit Jump
+infJumpRow = Instance.new("Frame", mainOuter)
+infJumpRow.Size = UDim2.new(1, -16, 0, 62)
+infJumpRow.Position = UDim2.new(0, 8, 0, 102)
+infJumpRow.BackgroundColor3 = C.card
+infJumpRow.BackgroundTransparency = 0.15
+corner(infJumpRow, 6)
+local infJumpRowStroke = Instance.new("UIStroke", infJumpRow)
+infJumpRowStroke.Color = C.border
+infJumpRow.ZIndex = 2
+
+local ijRowBtn = Instance.new("TextButton", infJumpRow)
+ijRowBtn.Size = UDim2.new(1, 0, 1, 0)
+ijRowBtn.BackgroundTransparency = 1
+ijRowBtn.Text = ""
+ijRowBtn.ZIndex = 2
+ijRowBtn.MouseButton1Click:Connect(toggleInfJump)
+
+local ijLabel = Instance.new("TextLabel", infJumpRow)
+ijLabel.Size = UDim2.new(1, -70, 0, 14)
+ijLabel.Position = UDim2.new(0, 8, 0, 5)
+ijLabel.BackgroundTransparency = 1
+ijLabel.Text = "Infinit Jump"
+ijLabel.TextColor3 = C.text
+ijLabel.Font = Enum.Font.GothamBold
+ijLabel.TextSize = 10
+ijLabel.TextXAlignment = Enum.TextXAlignment.Left
+ijLabel.ZIndex = 2
+
+infJumpStatus = Instance.new("TextLabel", infJumpRow)
+infJumpStatus.Size = UDim2.new(1, -70, 0, 11)
+infJumpStatus.Position = UDim2.new(0, 8, 0, 20)
+infJumpStatus.BackgroundTransparency = 1
+infJumpStatus.Text = "STATUS: DESATIVADO"
+infJumpStatus.TextColor3 = C.textSub
+infJumpStatus.Font = Enum.Font.GothamSemibold
+infJumpStatus.TextSize = 8
+infJumpStatus.TextXAlignment = Enum.TextXAlignment.Left
+infJumpStatus.ZIndex = 2
+
+local pill2 = Instance.new("Frame", infJumpRow)
+pill2.Size = UDim2.new(0, 32, 0, 18)
+pill2.Position = UDim2.new(1, -38, 0.5, -9)
+pill2.BackgroundColor3 = C.pillOff
+corner(pill2, 9)
+local pillStroke2 = Instance.new("UIStroke", pill2)
+pillStroke2.Color = C.border
+pill2.ZIndex = 2
+
+infJumpSwitchBall = Instance.new("Frame", pill2)
+infJumpSwitchBall.Size = UDim2.new(0, 9, 0, 9)
+infJumpSwitchBall.Position = UDim2.new(0, 4, 0.5, -4.5)
+infJumpSwitchBall.BackgroundColor3 = C.dotOff
+corner(infJumpSwitchBall, 4.5)
+infJumpSwitchBall.ZIndex = 2
+
+-- Arrastar interface
+local drag = {}
+mainOuter.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        drag.active = true
+        drag.start = inp.Position
+        drag.startPos = mainOuter.Position
+        inp.Changed:Connect(function()
+            if inp.UserInputState == Enum.UserInputState.End then drag.active = false end
+        end)
+    end
+end)
+mainOuter.InputChanged:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+        drag.input = inp
+    end
+end)
+UIS.InputChanged:Connect(function(inp)
+    if inp == drag.input and drag.active then
+        local delta = inp.Position - drag.start
+        mainOuter.Position = UDim2.new(drag.startPos.X.Scale, drag.startPos.X.Offset + delta.X, drag.startPos.Y.Scale, drag.startPos.Y.Offset + delta.Y)
+    end
+end)
+
+print("✅ CSQ + LK ANTI BAT CARREGADO COM SUCESSO!")
